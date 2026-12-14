@@ -1174,16 +1174,42 @@ class ComponentProcessor {
 							throw new ComponentGenerationException("Mismatch between locant and multiplier counts (" + Integer.toString(locantValues.length) + " and " + multiplierEl.getAttributeValue(VALUE_ATR) + "):" + locant.getValue());
 						}
 					}
-				} else {
-					/* Multiple locants without a multiplier */
-					if(!checkSpecialLocantUses(locant, locantValues, finalSubOrRootInWord)) {
-						throw new ComponentGenerationException("Multiple locants without a multiplier: " + locant.toXML());
-					}
+				} else if (!assignOlideLocantPair(locant, locantValues, group) &&
+						!checkSpecialLocantUses(locant, locantValues, finalSubOrRootInWord)) {
+					throw new ComponentGenerationException("Multiple locants without a multiplier: " + locant.toXML());
 				}
 			}
 		}
 	}
 
+	/**
+	 * Assigns a leading CAS-style locant pair (e.g. 1,4-butanolide) to the olide suffix.
+	 * The first locant is the carbon of the acid, which is necessarily 1, the second is the atom bearing the ring oxygen
+	 * @param locant
+	 * @param locantValues
+	 * @param group
+	 * @return
+	 */
+	private boolean assignOlideLocantPair(Element locant, String[] locantValues, Element group) {
+		if (locantValues.length != 2 || !locantValues[0].equals("1") || group == null ||
+				!CHAIN_TYPE_VAL.equals(group.getAttributeValue(TYPE_ATR)) || !group.equals(OpsinTools.getNextSibling(locant))) {
+			return false;
+		}
+		Element afterGroup = OpsinTools.getNextSibling(group);
+		while (afterGroup != null && afterGroup.getName().equals(UNSATURATOR_EL)) {
+			afterGroup = OpsinTools.getNextSibling(afterGroup);
+		}
+		if (afterGroup == null || !afterGroup.getName().equals(SUFFIX_EL) || !"olide".equals(afterGroup.getAttributeValue(VALUE_ATR))) {
+			return false;
+		}
+		Element next = OpsinTools.getNextSibling(afterGroup);
+		if ((next != null && SUFFIX_EL.equals(next.getName())) || afterGroup.getAttribute(LOCANT_ATR) != null) {
+			return false;
+		}
+		afterGroup.addAttribute(new Attribute(LOCANT_ATR, locant.getValue()));
+		locant.detach();
+		return true;
+	}
 
 	/**Looks for Hantzch-Widman systems, and sees if the number of locants
 	 * agrees with the number of heteroatoms.
