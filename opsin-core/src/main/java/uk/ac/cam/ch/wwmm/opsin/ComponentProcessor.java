@@ -1174,29 +1174,23 @@ class ComponentProcessor {
 							throw new ComponentGenerationException("Mismatch between locant and multiplier counts (" + Integer.toString(locantValues.length) + " and " + multiplierEl.getAttributeValue(VALUE_ATR) + "):" + locant.getValue());
 						}
 					}
-				} else if (isLocantPairOfOlide(locant, locantValues, group)) {
-					//e.g. 1,4-butanolide: the acid carbon is always 1, so only the locant of the ring oxygen matters
-					locant.setValue(locantValues[1]);
-				} else {
-					/* Multiple locants without a multiplier */
-					if(!checkSpecialLocantUses(locant, locantValues, finalSubOrRootInWord)) {
-						throw new ComponentGenerationException("Multiple locants without a multiplier: " + locant.toXML());
-					}
+				} else if (!assignOlideLocantPair(locant, locantValues, group) &&
+						!checkSpecialLocantUses(locant, locantValues, finalSubOrRootInWord)) {
+					throw new ComponentGenerationException("Multiple locants without a multiplier: " + locant.toXML());
 				}
 			}
 		}
 	}
 
-
 	/**
-	 * Is the locant the CAS-style pair of an -olide lactone suffix on a chain e.g. 1,4-butanolide, 1,15-pentadecanolide
+	 * Assigns a leading CAS-style locant pair (e.g. 1,4-butanolide) to the olide suffix.
 	 * The first locant is the carbon of the acid, which is necessarily 1, the second is the atom bearing the ring oxygen
 	 * @param locant
 	 * @param locantValues
 	 * @param group
 	 * @return
 	 */
-	private boolean isLocantPairOfOlide(Element locant, String[] locantValues, Element group) {
+	private boolean assignOlideLocantPair(Element locant, String[] locantValues, Element group) {
 		if (locantValues.length != 2 || !locantValues[0].equals("1") || group == null ||
 				!CHAIN_TYPE_VAL.equals(group.getAttributeValue(TYPE_ATR)) || !group.equals(OpsinTools.getNextSibling(locant))) {
 			return false;
@@ -1208,8 +1202,13 @@ class ComponentProcessor {
 		if (afterGroup == null || !afterGroup.getName().equals(SUFFIX_EL) || !"olide".equals(afterGroup.getAttributeValue(VALUE_ATR))) {
 			return false;
 		}
-		Element nextSuffix = OpsinTools.getNextSibling(afterGroup);
-		return nextSuffix == null || !nextSuffix.getName().equals(SUFFIX_EL);
+		Element next = OpsinTools.getNextSibling(afterGroup);
+		if ((next != null && SUFFIX_EL.equals(next.getName())) || afterGroup.getAttribute(LOCANT_ATR) != null) {
+			return false;
+		}
+		afterGroup.addAttribute(new Attribute(LOCANT_ATR, locant.getValue()));
+		locant.detach();
+		return true;
 	}
 
 	/**Looks for Hantzch-Widman systems, and sees if the number of locants
