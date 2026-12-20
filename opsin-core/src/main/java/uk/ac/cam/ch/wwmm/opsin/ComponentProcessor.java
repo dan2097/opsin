@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -259,9 +260,116 @@ class ComponentProcessor {
 				assignLocantsAndMultipliers(subBracketOrRoot);
 			}
 			processBiochemicalLinkageDescriptors(substituents, brackets);
+			normalisePhenoneLocants(word);
 			processWordLevelMultiplierIfApplicable(word, roots, wordCount);
 		}
 		new WordRulesOmittedSpaceCorrector(state, parse).correctOmittedSpaces();//TODO where should this go?
+	}
+
+	/**
+	 * Choose a single numbering scheme before any substituent binds to a phenone. For example, if
+	 * the chain has no position 4 in 3,4-dimethoxypropiophenone, both locants can refer to the ring.
+	 * @param word
+	 * @throws StructureBuildingException
+	 */
+	private static void normalisePhenoneLocants(Element word) throws StructureBuildingException {
+		List<Element> phenoneSuffixes = getDescendantElementsWithTagNameAndAttribute(word, SUFFIX_EL, VALUE_ATR, "ophenone");
+		if (phenoneSuffixes.isEmpty()) {
+			return;
+		}
+
+		Map<Element, Fragment> locantedSubstituents = new LinkedHashMap<>();
+		for (Element element : getDescendantElementsWithTagNames(word, new String[]{SUBSTITUENT_EL, BRACKET_EL})) {
+			if (element.getAttribute(LOCANT_ATR) != null && StructureBuildingMethods.potentiallyCanSubstitute(element)) {
+				Fragment fragment = StructureBuildingMethods.findRightMostGroupInSubBracketOrRoot(element).getFrag();
+				if (fragment.getOutAtomCount() > 0) {
+					locantedSubstituents.put(element, fragment);
+				}
+			}
+		}
+		for (Element suffix : phenoneSuffixes) {
+			normalisePhenoneLocants(suffix.getParent().getFirstChildElement(GROUP_EL).getFrag(), locantedSubstituents);
+		}
+	}
+
+	private static void normalisePhenoneLocants(Fragment phenone, Map<Element, Fragment> locantedSubstituents) throws StructureBuildingException {
+		Set<String> locantsToRemove = new HashSet<>();
+		Map<String, Atom> unprimedRingLocants = new HashMap<>();
+		for (String locant : phenone.getLocants()) {
+			Matcher digits = MATCH_DIGITS.matcher(locant);
+			if (digits.matches()) {
+				locantsToRemove.add(locant);
+			}
+			else if (locant.endsWith("'") && digits.region(0, locant.length() - 1).matches()) {
+				Atom atom = phenone.getAtomByLocant(locant);
+				if (SUFFIX_TYPE_VAL.equals(atom.getType())) {
+					locantsToRemove.add(locant);
+					unprimedRingLocants.put(locant.substring(0, locant.length() - 1), atom);
+				}
+			}
+		}
+		if (unprimedRingLocants.isEmpty()) {
+			return;
+		}
+
+		BiFunction<Fragment, String, Atom> atomByAlternateLocant = (fragment, locant) -> {
+			if (fragment == phenone) {
+				Atom ringAtom = unprimedRingLocants.get(locant);
+				// The ring carbon bonded to the carbonyl has no hydrogen to replace.
+				if (ringAtom != null) {
+					return locant.equals("1") ? null : ringAtom;
+				}
+				if (locantsToRemove.contains(locant)) {
+					return null;
+				}
+			}
+			return fragment.getAtomByLocant(locant);
+		};
+		
+		// Find cases where no primed locants refer to the phenone and an unprimed locant can only be resolved by stripping the primes from its ring locants
+		boolean foundMissingRingLocant = false;
+		for (Map.Entry<Element, Fragment> entry : locantedSubstituents.entrySet()) {
+			Element substituent = entry.getKey();
+			Fragment substituentFrag = entry.getValue();
+			String bridgeLocant = null;
+			if (EPOXYLIKE_SUBTYPE_VAL.equals(substituentFrag.getSubType()) && substituentFrag.getOutAtomCount() == 2) {
+				bridgeLocant = substituentFrag.getOutAtom(1).getLocant();
+			}
+			for (String locant : substituent.getAttributeValue(LOCANT_ATR).split(",")) {
+				Atom strict = StructureBuildingMethods.findSubstitutionTarget(substituent, locant);
+				Atom alternate = StructureBuildingMethods.findSubstitutionTarget(substituent, locant, atomByAlternateLocant);
+				Fragment strictTarget = strict != null ? strict.getFrag() : null;
+				Fragment alternateTarget = alternate != null ? alternate.getFrag() : null;
+				if (strictTarget != null && strictTarget != alternateTarget) {
+					return;
+				}
+				if (alternateTarget != phenone) {
+					continue;
+				}
+				if (locant.endsWith("'")) {
+					return;
+				}
+				// Both ends of a locanted bridge must use the same parent fragment and numbering.
+				if (bridgeLocant != null && (bridgeLocant.endsWith("'") || atomByAlternateLocant.apply(phenone, bridgeLocant) == null)) {
+					return;
+				}
+				if ((strictTarget == null && unprimedRingLocants.containsKey(locant))
+						|| (bridgeLocant != null && !phenone.hasLocant(bridgeLocant))) {
+					foundMissingRingLocant = true;
+				}
+			}
+		}
+		if (foundMissingRingLocant) {
+			for (String locant : locantsToRemove) {
+				phenone.getAtomByLocant(locant).removeLocant(locant);
+			}
+			for (Map.Entry<String, Atom> entry : unprimedRingLocants.entrySet()) {
+				Atom atom = entry.getValue();
+				List<String> otherLocants = new ArrayList<>(atom.getLocants());
+				atom.replaceLocants(entry.getKey());//Esnures the numeric locant is the first locant
+				otherLocants.forEach(atom::addLocant);
+			}
+		}
 	}
 
 	/**Resolves the contents of a group element
