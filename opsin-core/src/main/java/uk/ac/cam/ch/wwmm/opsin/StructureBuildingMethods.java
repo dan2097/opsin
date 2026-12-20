@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.regex.Matcher;
 
 import org.apache.logging.log4j.LogManager;
@@ -177,33 +178,24 @@ class StructureBuildingMethods {
 				multiplyOutAndSubstitute(state, subBracketOrRoot);
 			}
 			else{
-				Fragment parentFrag = findFragmentWithLocant(subBracketOrRoot, locantString);
-				if (parentFrag == null){
-					String modifiedLocant = checkForBracketedPrimedLocantSpecialCase(subBracketOrRoot, locantString);
-					if (modifiedLocant != null){
-						parentFrag = findFragmentWithLocant(subBracketOrRoot, modifiedLocant);
-						if (parentFrag != null){
-							locantString = modifiedLocant;
-						}
-					}
-				}
-				if (parentFrag==null){
+				Atom atomToSubstituteAt = findSubstitutionTarget(subBracketOrRoot, locantString);
+				if (atomToSubstituteAt == null){
 					throw new StructureBuildingException("Cannot find in scope fragment with atom with locant " + locantString + ".");
 				}
+				Fragment parentFrag = atomToSubstituteAt.getFrag();
 				group.addAttribute(new Attribute(RESOLVED_ATR, "yes"));
 				Element groupToAttachTo = parentFrag.getTokenEl();
 				if (groupToAttachTo.getAttribute(ACCEPTSADDITIVEBONDS_ATR) != null &&
 						parentFrag.getOutAtomCount() > 0 &&
 						groupToAttachTo.getAttribute(ISAMULTIRADICAL_ATR) != null &&
-						parentFrag.getAtomByLocantOrThrow(locantString).getOutValency() > 0 &&
+						atomToSubstituteAt.getOutValency() > 0 &&
 						frag.getOutAtom(0).getValency() == 1 &&
-						parentFrag.getFirstAtom().equals(parentFrag.getAtomByLocantOrThrow(locantString))) {
+						parentFrag.getFirstAtom().equals(atomToSubstituteAt)) {
 					//horrible special case to allow C-hydroxycarbonimidoyl and the like
 					//If additive nomenclature the first atom should be an out atom
 					joinFragmentsAdditively(state, frag, parentFrag);
 				}
 				else{
-					Atom atomToSubstituteAt = parentFrag.getAtomByLocantOrThrow(locantString);
 					if (PHOSPHO_SUBTYPE_VAL.equals(group.getAttributeValue(SUBTYPE_ATR)) && frag.getOutAtom(0).getValency() == 1){
 						if (atomToSubstituteAt.getElement() != ChemEl.O){
 							for (Atom neighbour : atomToSubstituteAt.getAtomNeighbours()) {
@@ -2344,19 +2336,38 @@ class StructureBuildingMethods {
 		}
 	}
 
+	static Atom findSubstitutionTarget(Element substituent, String locant) throws StructureBuildingException {
+		return findSubstitutionTarget(substituent, locant, Fragment::getAtomByLocant);
+	}
+
+	/** Finds the target atom for a locanted substituent, including the bracketed prime convention. */
+	static Atom findSubstitutionTarget(Element substituent, String locant, BiFunction<Fragment, String, Atom> atomByLocant)
+			throws StructureBuildingException {
+		Atom target = findAtomWithLocant(substituent, locant, atomByLocant);
+		if (target == null) {
+			String bracketedLocant = checkForBracketedPrimedLocantSpecialCase(substituent, locant);
+			if (bracketedLocant != null) {
+				target = findAtomWithLocant(substituent, bracketedLocant, atomByLocant);
+			}
+		}
+		return target;
+	}
+
 	/**
 	 * Checks through the groups accessible from the currentElement taking into account brackets
 	 * i.e. those that it is feasible that the group of the currentElement could substitute onto
 	 * @param startingElement
 	 * @param locant: the locant string to check for the presence of
-	 * @return The fragment with the locant, or null
+	 * @param atomByLocant finds the locanted atom within a candidate fragment
+	 * @return The atom with the locant, or null
 	 * @throws StructureBuildingException
 	 */
-	private static Fragment findFragmentWithLocant(Element startingElement, String locant) throws StructureBuildingException {
+	private static Atom findAtomWithLocant(Element startingElement, String locant, BiFunction<Fragment, String, Atom> atomByLocant)
+			throws StructureBuildingException {
 		Deque<Element> stack = new ArrayDeque<>();
 		stack.add(startingElement.getParent());
 		boolean doneFirstIteration = false;//check on index only done on first iteration to only get elements with an index greater than the starting element
-		Fragment monoNuclearHydride = null;//e.g. methyl/methane - In this case no locant would be expected as unlocanted substitution is always unambiguous. Hence deprioritise
+		Atom monoNuclearHydride = null;//e.g. methyl/methane - In this case no locant would be expected as unlocanted substitution is always unambiguous. Hence deprioritise
 		while (stack.size() > 0) {
 			Element currentElement = stack.removeLast();
 			if (currentElement.getName().equals(SUBSTITUENT_EL) || currentElement.getName().equals(ROOT_EL)) {
@@ -2364,14 +2375,15 @@ class StructureBuildingMethods {
 				if (monoNuclearHydride != null && currentElement.getAttribute(LOCANT_ATR) != null) {//It looks like all groups are locanting onto the monoNuclearHydride e.g. 1-oxo-1-phenyl-sulfanylidene
 					return monoNuclearHydride;
 				}
-				if (groupFrag.hasLocant(locant)) {
+				Atom atom = atomByLocant.apply(groupFrag, locant);
+				if (atom != null) {
 					if (locant.equals("1") && groupFrag.getAtomCount() == 1) {
 						if (monoNuclearHydride == null) {
-							monoNuclearHydride = groupFrag;
+							monoNuclearHydride = atom;
 						}
 					}
 					else{
-						return groupFrag;
+						return atom;
 					}
 				}
 				continue;
@@ -2505,7 +2517,7 @@ class StructureBuildingMethods {
 		return null;
 	}
 
-	private static boolean potentiallyCanSubstitute(Element subBracketOrRoot) {
+	static boolean potentiallyCanSubstitute(Element subBracketOrRoot) {
 		Element parent = subBracketOrRoot.getParent();
 		List<Element> children =parent.getChildElements();
 		for (int i = parent.indexOf(subBracketOrRoot) +1 ; i < children.size(); i++) {
