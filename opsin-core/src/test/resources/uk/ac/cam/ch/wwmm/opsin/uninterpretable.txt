@@ -73,3 +73,5 @@ propane-1,2,3-triyl 1,2-diacetate 2-propanoate
 propane-1,2,3-triyl 1,2-diacetate 4-propanoate
 propane-1,2,3-triyl acetate propanoate
 3'-chloro-4-fluoroacetophenone
+1,9-butanolide
+2,4-butanolide

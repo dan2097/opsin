@@ -225,11 +225,24 @@ class ComponentGenerator {
 			}
 		}
 		Element group = subOrRoot.getFirstChildElement(GROUP_EL);
-		if (group != null && group.getValue().equals("then")) {
-			Element precedingEl = OpsinTools.getPrevious(group);
-			if (precedingEl != null && precedingEl.getName().equals(SUFFIX_EL) && precedingEl.getAttribute(SUBSEQUENTUNSEMANTICTOKEN_ATR) == null) {
-				if (precedingEl.getValue().equals("ylidene") || precedingEl.getValue().equals("ylidyne")) {
-					throw new ComponentGenerationException("Group should be ethenyl, not thenyl");
+		if (group != null) {
+			String groupVal = group.getValue();
+			if (groupVal.equals("then")) {
+				Element precedingEl = OpsinTools.getPrevious(group);
+				if (precedingEl != null && precedingEl.getName().equals(SUFFIX_EL) && precedingEl.getAttribute(SUBSEQUENTUNSEMANTICTOKEN_ATR) == null) {
+					if (precedingEl.getValue().equals("ylidene") || precedingEl.getValue().equals("ylidyne")) {
+						throw new ComponentGenerationException("Group should be ethenyl, not thenyl");
+					}
+				}
+			} else if (groupVal.equals("non") && ALKANESTEM_SUBTYPE_VAL.equals(group.getAttributeValue(SUBTYPE_ATR))) {
+				Element replacement = getPreviousSibling(group);
+				Element next = getNextSibling(group);
+				// indanon and chromanon are typically ring ketones not heteroatom replaced nonane
+				if (replacement != null && HETEROATOM_EL.equals(replacement.getName())
+						&& ("inda".equals(replacement.getValue()) || "chroma".equals(replacement.getValue()))
+						&& replacement.getAttribute(SUBSEQUENTUNSEMANTICTOKEN_ATR) == null
+						&& !(next != null && UNSATURATOR_EL.equals(next.getName()))) {
+					throw new ComponentGenerationException(replacement.getValue() + "non should be interpreted as a ring ketone");
 				}
 			}
 		}
