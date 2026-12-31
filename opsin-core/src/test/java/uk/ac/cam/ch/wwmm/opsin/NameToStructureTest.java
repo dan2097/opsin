@@ -1,6 +1,7 @@
 package uk.ac.cam.ch.wwmm.opsin;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -68,5 +69,19 @@ public class NameToStructureTest {
 		assertEquals(OPSIN_RESULT_STATUS.FAILURE, result.getStatus());
 		assertTrue(result.getMessage().startsWith("Unable to combine ring components"),
 				"Expected a diagnosable failure but was: " + result.getMessage());
+	}
+
+	@Test
+	public void nitridoInfixLeavesOnlyOneSiteForHalide() {
+		OpsinResult result = NameToStructure.getInstance().parseChemicalName("phenylphosphononitridoyl dichloride");
+		assertEquals(OPSIN_RESULT_STATUS.FAILURE, result.getStatus());
+		assertFalse(result.getMessage().contains("OPSIN bug"), result.getMessage());
+	}
+
+	@Test
+	public void nitridoInfixBeforeHydroxyToChargeConversion() {
+		OpsinResult result = NameToStructure.getInstance().parseChemicalName("phenylphosphononitridoylium");
+		assertEquals(OPSIN_RESULT_STATUS.SUCCESS, result.getStatus(), result.getMessage());
+		assertEquals("C1(=CC=CC=C1)[P+]#N", result.getSmiles());
 	}
 }
