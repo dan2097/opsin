@@ -391,7 +391,7 @@ class FunctionalReplacement {
 						atomToUse.getFirstBond().setOrder(3);
 						Atom removedHydroxy = singleBondedOxygen.removeFirst();
 						state.fragManager.removeAtomAndAssociatedBonds(removedHydroxy);
-						removeAssociatedFunctionalAtom(removedHydroxy);
+						fragToApplyInfixTo.removeFunctionalAtom(removedHydroxy);
 					}
 					state.fragManager.incorporateFragment(replacementFrag, atomToUse.getFrag());
 					state.fragManager.replaceAtomWithAnotherAtomPreservingConnectivity(atomToUse, atomThatWillReplaceOxygen);
